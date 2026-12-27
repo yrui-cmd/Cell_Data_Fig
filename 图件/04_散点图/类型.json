@@ -1,0 +1,27 @@
+{
+  "编号": "C0009_F",
+  "图源": "Science",
+  "图号": "Fig. 3",
+  "子图": "F",
+  "原图SHA256": "3c8ea9c14a1ecad93ac9f72731ef01b7e0830f8f4ce9b526a7f503eee1c84254",
+  "作者": "Pinglay S et al.",
+  "发表年份": "2025",
+  "DOI": "10.1126/science.ado5978",
+  "原文": "https://doi.org/10.1126/science.ado5978",
+  "论文图页": "https://pmc.ncbi.nlm.nih.gov/articles/PMC11931979/figure/F3/",
+  "许可": "https://creativecommons.org/licenses/by/4.0/",
+  "图型代码": "scatter",
+  "原图裁区xyxy": [
+    699,
+    544,
+    1102,
+    861
+  ],
+  "原目录分类": "散点图",
+  "原图型": "分组散点图 · Mean Read Count (rep1,rep2)",
+  "本地分类": "散点图",
+  "图型": "分组散点图",
+  "源脚本SHA256": "2683e0d4d6c063cb0a2bcc047ca6ec5b121ecad474a600e1a68e1406a5e0c905",
+  "改动": "从原 Python 模板派生并调整数据范围、文字和数据绑定。样表仅供展示，可能含估读和模拟数据。",
+  "用法": "组名、X、Y。普通表头使用线性轴。两个数值列的列名均以 log10: 开头时使用双对数轴。"
+}

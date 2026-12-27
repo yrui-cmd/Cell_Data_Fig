@@ -1,0 +1,102 @@
+{
+  "name": "Cell_Data_Fig",
+  "version": 1,
+  "templates": {
+    "V006": {
+      "number": 1,
+      "title": "分组柱图叠加散点",
+      "group": "柱状图",
+      "help": "每行一份重复。第 1 列类别，接着三列为数值，未用系列整列留空，末两列填 0 隐藏 P 标注。柱高为均值，误差为 SEM。",
+      "sha256": "95a8e5bd5f37b0b45a6715444f91426b24c30235042e7a558a03d90609af1145",
+      "file_sha256": "204b8b0d80bf4ad5375ccf76b1472260fea68923a51e9c2f517b5c8183071557",
+      "code": "图件/01_柱状图/绘图.py",
+      "csv": "图件/01_柱状图/数据.csv",
+      "preview": "图件/01_柱状图/重绘.png",
+      "source": "视频"
+    },
+    "C0074_D": {
+      "number": 2,
+      "title": "彩色横向条形图",
+      "group": "条形图",
+      "help": "每行一条。依次为名称、数值、误差半宽、色组序号（从 1 开始）。无误差填 0。",
+      "sha256": "d0a3182d17d98d2467173c228206dd75c73f028d4316a322a3b7c931e9b5cc9b",
+      "file_sha256": "a64211bf9471f18e311cea16c7f9d4ac74109bfd58a675a6dd1d65761c9e439d",
+      "code": "图件/02_条形图/绘图.py",
+      "csv": "图件/02_条形图/数据.csv",
+      "preview": "图件/02_条形图/重绘.png",
+      "source": "Nature"
+    },
+    "C0059_K": {
+      "number": 3,
+      "title": "多组折线与误差线",
+      "group": "折线图",
+      "help": "每行一个点。依次为组名、横坐标、纵坐标、误差半宽。无误差填 0。",
+      "sha256": "2568e8ca6817f1a11b76e7a8f965408c5ecce5d641c02f507aa1516ebd188840",
+      "file_sha256": "de1dde65ff09744c2dec8cc026fd3cac54a153f0d9c47ae7473a8e8ec1365531",
+      "code": "图件/03_折线图/绘图.py",
+      "csv": "图件/03_折线图/数据.csv",
+      "preview": "图件/03_折线图/重绘.png",
+      "source": "Nature"
+    },
+    "C0009_F": {
+      "number": 4,
+      "title": "分组散点图",
+      "group": "散点图",
+      "help": "组名、X、Y。普通表头使用线性轴。两个数值列的列名均以 log10: 开头时使用双对数轴。",
+      "sha256": "7523a901ae68c8e6bd749ff89c80adc0413c8cf593930a8ceeba661b8ee8eeab",
+      "file_sha256": "b1e7a5c4aa28924d210299b2a4cae4d85c7ff58a1bdd5913a026dfb56ed212f3",
+      "code": "图件/04_散点图/绘图.py",
+      "csv": "图件/04_散点图/数据.csv",
+      "preview": "图件/04_散点图/重绘.png",
+      "source": "Science"
+    },
+    "C0004_B": {
+      "number": 5,
+      "title": "分组箱线图",
+      "group": "箱线图",
+      "help": "组名、原始值。每行一个观测。显示中位数、四分位数和最小最大值。",
+      "sha256": "5880592c0fd9c3536509ce1c0cc17a4dee02b00e72ff5248cc19616cb5b73ba6",
+      "file_sha256": "c39220217a1a693f9c687b97569a127d0011bd9cede0d1a2083069d257d36ca1",
+      "code": "图件/05_箱线图/绘图.py",
+      "csv": "图件/05_箱线图/数据.csv",
+      "preview": "图件/05_箱线图/重绘.png",
+      "source": "Cell"
+    },
+    "C0086_R": {
+      "number": 6,
+      "title": "小提琴图叠加散点",
+      "group": "小提琴图",
+      "help": "组名、原始值。每行一个观测。用核密度描出分布并叠加散点。",
+      "sha256": "a2ec482e545decff47fb5620fc794ccf1270d9babb4cab46e49b98057cf569c2",
+      "file_sha256": "69d9018b005d3f73ab28a120d56796e135c317b83a17c5047331e0ff12339c2b",
+      "code": "图件/06_小提琴图/绘图.py",
+      "csv": "图件/06_小提琴图/数据.csv",
+      "preview": "图件/06_小提琴图/重绘.png",
+      "source": "Nature"
+    },
+    "C0218_E": {
+      "number": 7,
+      "title": "等宽频数直方图",
+      "group": "直方图",
+      "help": "等宽分箱中心、频数。中心递增，频数非负。",
+      "sha256": "81d402bf704a0e5880a82a0ad65fde61e1913932c26ca8d84bbe7a8e3d4f34c8",
+      "file_sha256": "3e6d5b81728a1953898e6b4acf9e7e87abe2e3fd05c81fa6d7785551a6e646dd",
+      "code": "图件/07_直方图/绘图.py",
+      "csv": "图件/07_直方图/数据.csv",
+      "preview": "图件/07_直方图/重绘.png",
+      "source": "Nature"
+    },
+    "C0086_T": {
+      "number": 8,
+      "title": "数值热图",
+      "group": "热图",
+      "help": "首列按行写作“行名 / 列名”，次列为数值。数值列表头含 % 时按百分数标注。",
+      "sha256": "1f4ea493b3db970d4743378e7fdd8b69694648351602cd7c9666922529e7fdc9",
+      "file_sha256": "495db0a564b92671911ff272429fa28e4319cb5a144f0e32699101012da01235",
+      "code": "图件/08_热图/绘图.py",
+      "csv": "图件/08_热图/数据.csv",
+      "preview": "图件/08_热图/重绘.png",
+      "source": "Nature"
+    }
+  }
+}

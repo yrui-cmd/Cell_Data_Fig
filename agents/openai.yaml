@@ -1,0 +1,4 @@
+interface:
+  display_name: "Cell_Data_Fig"
+  short_description: "展示时自动打开 Windows 或 Mac 选样窗口，选定后载入数据，下载后自动入库"
+  default_prompt: "使用 $Cell_Data_Fig。首次调用且安装时尚未显示欢迎语时，先展示随包的欢迎语，再继续我的请求。展示模板时自动打开本机软件，并在 Codex 和软件中同步展示匹配的模板供我选择。选定后只替换数据，使用原模板并自动打开内置画板。如果我指定了参考图，就按参考图拆解、建表、编写 Python、换数验证并绘制。"

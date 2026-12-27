@@ -1,0 +1,16 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env*
+.DS_Store
+Thumbs.db
+device-v1.bin
+*.key
+*.pem
+*.part
+*.seen
+*.zip
+!/Cell_Data_Fig.app.zip
+Cell_Data_Fig_packages/
+Cell_Data_Fig_projects/
+library/

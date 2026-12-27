@@ -1,0 +1,4 @@
+PyQt5>=5.15,<6
+resvg-py==0.5.0
+Pillow>=10
+cryptography>=41
