@@ -4,21 +4,6 @@ import math
 import time
 
 
-def rounds_for(count):
-    # Four simultaneous trips per round. Give each of the first eight plots
-    # at least two visits, and always cover a larger sheet in full.
-    return max(3, min(4, (count+1)//2), (count+3)//4)
-
-
-def panel_for(count, pointer, cycle):
-    # The user may change active tabs mid-flight. Destinations must not jump.
-    if count<=4:
-        return (pointer+cycle)%count
-    start=cycle*4
-    rotation=start//count if count%4==0 else 0
-    return (start+pointer+rotation)%count
-
-
 def install(window, panes):
     from PyQt5 import QtCore as C, QtGui as G, QtWidgets as W
     Pt, Rect, Qt = C.QPointF, C.QRectF, C.Qt
@@ -99,13 +84,12 @@ def install(window, panes):
                                 timeline.append((at,(x/cw,y/ch)))
                     # The first batch can last longer than the outward trip.
                     # Sample its real in-flight tips before the first arrival,
-                    # so even the first two arrows have visible destinations.
-                    first=.39*(canvas.playback_time()-.10)/rounds_for(len(canvas.tracks))
-                    early=max(0.,(first-canvas.lead_in-.04)/canvas.duration)
-                    if len(timeline)<2 or timeline[1][0]>early:
+                    # so the four arrows have visible destinations.
+                    early=.17  # first arrival is at .39 / 2 of this plot
+                    if len(timeline)<4 or timeline[3][0]>early:
                         seeds=[]
                         try:
-                            for moment in (early*.45,early):
+                            for moment in (early*.25,early*.5,early*.75,early):
                                 image,tips=track.frame(moment)
                                 for x,y in tips:
                                     if not (0<x<cw and 0<y<ch):continue
@@ -229,16 +213,17 @@ def install(window, panes):
             count=len(canvas.tracks)
             if not total or not count or len(self.targets)!=count:return
             multi=count>1
+            chart,progress=canvas.drawing_at(elapsed)
             arrivals={}
             duration=canvas.playback_time()
             for i,colour in enumerate(self.colours):
                 if multi:
-                    # Stagger the arcs but leave time for all four tips to land
-                    # together. Move to the next panel only on the table side.
-                    trips=rounds_for(count)
-                    offset=(0.,.09,.045,.135)[i]*duration/trips
-                    span=duration-offset-.10
-                    steps=max(0.,elapsed-offset)*trips/span
+                    # Finish both trips at the table before moving on to
+                    # the next plot. Never choose the plot from the active tab.
+                    trips=2
+                    offset=(0.,.06,.03,.09)[i]
+                    span=1.-offset
+                    steps=max(0.,progress-offset)*trips/span
                     enter,leave=.39,.64
                 else:
                     delay=i*.145
@@ -249,35 +234,35 @@ def install(window, panes):
                 steps=min(trips-1e-6,steps)
                 index=int(steps)
                 u=steps-index
-                chart=panel_for(count,i,index)
                 box=canvas.tracks[chart][0]
                 anchors=self.targets[chart]
                 def cell(n):
                     return self.cells[(n*(1+total//7)+(i*total)//4)%total]
-                current,following=cell(index),cell(index+1)
+                trip=chart*trips+index
+                current,following=cell(trip),cell(trip+1)
                 ref=following if u>leave else current
                 block=ref[0]
                 pick=block.center()+Pt(min(14,block.width()*.19),2)
                 row,col=current[1:]
                 if multi:
-                    # Use the chart's own reveal time, independently of which
-                    # data table the user is editing. Do not select another tab.
                     landing=offset+(index+enter)*span/trips
-                    progress=max(0.,(landing-canvas.lead_in)/canvas.duration)
                     times=self.landings[chart]
-                    target=max(0,bisect.bisect_right(times,progress)-1)
-                    if chart!=window.page.active or i>=count:
+                    target=max(0,bisect.bisect_right(times,landing)-1)
+                    if chart!=window.page.active:
                         block=Rect()
-                    if (chart,index) in arrivals and len(times)>1:
-                        # Two arrows sharing a chart should land on separate marks.
-                        x,y=anchors[arrivals[chart,index]]
-                        options=range(max(0,target-12),target+1)
-                        target=max(options,key=lambda k:(anchors[k][0]-x)**2+(anchors[k][1]-y)**2)
+                    # Spread the four tips over the visible strokes on this
+                    # plot; a later plot can never attract a pointer early.
+                    used=arrivals.setdefault(index,[])
+                    if used and target:
+                        def distance(k):
+                            x,y=anchors[k]
+                            return min(((x-a)*box.width())**2+((y-b)*box.height())**2 for a,b in used)
+                        target=max(range(max(0,target-18),target+1),key=distance)
+                    used.append(anchors[target])
                 elif len(anchors)==len(window.page.charts[chart].rows):
                     target=row%len(anchors)
                 else:
                     target=(row+index+i*max(1,len(anchors)//4)+col-1)%len(anchors)
-                arrivals[chart,index]=target
                 ax,ay=anchors[target]
                 dest=origin+Pt((box.x()+ax*box.width())*scale,(box.y()+ay*box.height())*scale)
                 bend=(-1 if i in (0,2) else 1)*min(128.,self.height()*(.13+.03*i))
@@ -295,7 +280,7 @@ def install(window, panes):
                     return Pt(pick.x()+(dest.x()-pick.x())*t,max(9.,min(self.height()-18.,y)))
                 tail=.088 if multi else .115
                 points=[point(max(leave if u>leave else 0.,u-tail*j/18)) for j in range(19)]
-                yield colour,points,block,u,index
+                yield colour,points,block,u,trip
 
         def paintEvent(self,event):
             if not self.cells or not self.playing():return

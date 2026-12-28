@@ -1352,12 +1352,13 @@ def _open_page(page, folder, dpi=600):
                     raise ValueError("无法生成 A4 预览。")
                 self.tracks, self.image, self.svg = programs, image, svg
                 self.pw, self.ph = page_points(page.landscape)
-            self.duration = max(p.duration for box,p,w,h in self.tracks)
-            if len(self.tracks)>1:
-                # Keep each trip legible even on a dense page. The chart and
-                # overlay share the clock and stop at the same final frame.
-                import motion
-                self.duration=max(self.duration,1.30*motion.rounds_for(len(self.tracks)))
+            count = len(self.tracks)
+            # One drawing clock for the A4 sheet. Each plot gets two complete
+            # table trips. Larger sheets play slightly faster per plot.
+            if count == 1:
+                self.duration = self.tracks[0][1].duration
+            else:
+                self.duration = count * max(2.12, 2.94 - .11 * count)
             for box, p, w, h in self.tracks:
                 p.reset()
             self.tips = []
@@ -1367,6 +1368,13 @@ def _open_page(page, folder, dpi=600):
 
         def playback_time(self):
             return self.lead_in + self.duration
+
+        def drawing_at(self, elapsed):
+            """Page-order index and local progress, shared by paint and pointers."""
+            count = len(self.tracks)
+            step = max(0., (elapsed - self.lead_in) / self.duration) * count
+            index = min(count - 1, int(step))
+            return index, min(1., step - index)
 
         def finish(self):
             if self.timer.isActive():
@@ -1417,22 +1425,26 @@ def _open_page(page, folder, dpi=600):
             p.setRenderHint(QG.QPainter.SmoothPixmapTransform)
             p.translate(area.topLeft())
             now = time.monotonic()
-            elapsed = now-self.start-self.lead_in
-            progress = elapsed/self.duration
+            current, progress = self.drawing_at(now-self.start)
             cursors = []
-            if progress >= 1:
+            if current == len(self.tracks)-1 and progress >= 1:
                 self.finish()
                 p.drawImage(QC.QRectF(0,0,area.width(),area.height()),self.image)
-            elif progress > 0:
+            else:
+                # Finished tracks keep their ink. Do not paint future tracks,
+                # including their labels, axes or backgrounds.
                 for i,(box,track,cw,ch) in enumerate(self.tracks):
-                    frame, tips = track.frame(progress)
+                    if i > current or (i == current and not progress):
+                        break
+                    frame, tips = track.frame(1. if i < current else progress)
                     dx, dy = box.x()*scale, box.y()*scale
                     width, height = box.width()*scale, box.height()*scale
                     p.drawImage(QC.QRectF(dx,dy,width,height),frame)
                     for j,(mx,my) in enumerate(tips[:4 if len(self.tracks)<=2 else 2]):
                         if 0<=mx<=cw and 0<=my<=ch:
                             cursors.append((dx+mx*width/cw,dy+my*height/ch,self.colours[(i+j)%4]))
-            if now < self.focus_until and page.active < len(self.tracks):
+            if (now < self.focus_until and page.active < len(self.tracks) and
+                    (not self.timer.isActive() or page.active <= current)):
                 b = self.tracks[page.active][0]
                 p.setPen(QG.QPen(QG.QColor("#9cbcf4"),1.3))
                 p.setBrush(Qt.NoBrush)
