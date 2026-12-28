@@ -1353,6 +1353,11 @@ def _open_page(page, folder, dpi=600):
                 self.tracks, self.image, self.svg = programs, image, svg
                 self.pw, self.ph = page_points(page.landscape)
             self.duration = max(p.duration for box,p,w,h in self.tracks)
+            if len(self.tracks)>1:
+                # Keep each trip legible even on a dense page. The chart and
+                # overlay share the clock and stop at the same final frame.
+                import motion
+                self.duration=max(self.duration,1.30*motion.rounds_for(len(self.tracks)))
             for box, p, w, h in self.tracks:
                 p.reset()
             self.tips = []
