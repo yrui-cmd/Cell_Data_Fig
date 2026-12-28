@@ -529,6 +529,33 @@ def _svg_playback(svg, width, height, resolution=1600):
             self.ink.fill(Qt.white)
             self.complete = 0
 
+        def amount(self, batch, index, moment):
+            frac = (moment - ends[batch]) / (ends[batch+1] - ends[batch])
+            frac = min(1., max(0., frac))
+            return frac + (.18 * index) * frac * (1 - frac)
+
+        def pen_at(self, batch, index, progress, sweep):
+            # Match ink_mark's native coordinates. If the mark is complete
+            # at arrival, follow a short section of the existing geometry.
+            m = batches[batch][index]
+            data = m.data
+            moment = progress * ends[-1]
+            t = self.amount(batch, index, moment)
+            if ends[batch+1] <= moment and sweep is not None:
+                t = .38 + .30 * sweep*sweep*(3.-2.*sweep)
+            if m.kind == "bar":
+                x,y,w,h = data
+                if w > h * 1.45:
+                    return x+w*t, y+h/2
+                return x+w/2, y+h*(1-t)
+            if m.kind == "dot":
+                x,y,rx,ry = data
+                if m.style[1].style() == Qt.NoBrush:
+                    return x+rx*math.sin(t*math.tau), y-ry*math.cos(t*math.tau)
+                return x,y
+            pts,dist = data[:2]
+            return position(pts, *segment(dist,t))
+
         def frame(self, progress):
             """返回实时绘制的画面和各光标在 SVG 坐标系中的笔尖位置。"""
             moment = min(1, max(0, progress)) * ends[-1]
@@ -554,13 +581,12 @@ def _svg_playback(svg, width, height, resolution=1600):
             tips = []
             if progress <= 0 or current >= len(batches):
                 return self.ink, tips
-            frac = (moment - ends[current]) / (ends[current + 1] - ends[current])
             group = batches[current]
             frame = self.ink.copy()
             p = painter(frame)
             try:
                 for j, m in enumerate(group):
-                    t = frac + (0.18 * j) * frac * (1 - frac)
+                    t = self.amount(current, j, moment)
                     tips.append(ink_mark(p, m, t))
             finally:
                 p.end()
@@ -1632,6 +1658,9 @@ def _open_page(page, folder, dpi=600):
             try:
                 self.canvas.play()
                 self.motion.restart()
+                # Keep the full first flight even when preparing dense plots.
+                if len(self.canvas.tracks)>1:
+                    self.canvas.start = time.monotonic()
                 return True
             except Exception as exc:
                 self.motion.stop()

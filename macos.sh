@@ -6,7 +6,7 @@ fail() { printf '%s\n' "$*" >&2; exit 1; }
 dir=$(CDPATH='' cd -P "$(/usr/bin/dirname "$0")" && pwd)
 cpu=$(/usr/bin/uname -m)
 case "$cpu" in arm64|x86_64) ;; *) fail "画板要求 Apple 芯片或 Intel 64 位 Mac。" ;; esac
-sha=7865c2e70f7e9f2767f1293fcde5e66e7c36963677eb1eae7a9e03752f923574
+sha=6cca1ddad5cee589babe31013eecdf8bb504cbcb9dd83012101f8be6623983d9
 base="$HOME/Library/Application Support/Cell_Data_Fig/apps"
 folder="$base/$sha"
 app="$folder/Cell_Data_Fig.app"

@@ -5,7 +5,7 @@ import os
 import subprocess
 import sys
 
-EXE_DIGEST = "0eb511ed3fe301f2007bb668ad0f68f612adc926e20de516bc26a0e928c45434"
+EXE_DIGEST = "001c05645cdd3e886e0c071fcb72f7518721233df7be63e4ad78f1556cedfffc"
 
 def binary(root):
     if sys.platform == "darwin":

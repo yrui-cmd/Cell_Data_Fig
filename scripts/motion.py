@@ -4,6 +4,109 @@ import math
 import time
 
 
+# Each lane has different departure, contact, release and return times.
+# Rotate the leading colour between panels. No random jitter or timer drift.
+_LANES = (
+    ((.000,.142,.216,.359), (.395,.554,.670,.824)),
+    ((.067,.231,.305,.451), (.495,.648,.758,.912)),
+    ((.190,.328,.448,.594), (.615,.760,.836,.973)),
+    ((.122,.290,.378,.516), (.552,.711,.801,.944)),
+)
+
+
+def _ease(t):
+    t = min(1.,max(0.,t))
+    return t*t*(3.-2.*t)
+
+
+def _phase(time, start, arrive, leave, end):
+    # Map the irregular flights onto the contact interval used for drawing
+    # the fading click ring. Path and trail both sample this same clock.
+    if time < start:return 0.
+    if time < arrive:return .085+.305*(time-start)/(arrive-start)
+    if time < leave:return .39+.25*(time-arrive)/(leave-arrive)
+    if time < end:return .64+.305*(time-leave)/(end-leave)
+    return 1.
+
+
+def _contact_paths(track,cw,ch):
+    """Plan only eight contacts. Prefer the pen that is moving at arrival.
+    Label-only batches use a short sweep over a recently completed stroke.
+    """
+    paths={}
+    recent=[]
+    contacts=sorted((flight[1],flight[2],lane,n)
+                    for lane,pair in enumerate(_LANES) for n,flight in enumerate(pair))
+    length=track.ends[-1]
+    try:
+        for arrive,leave,lane,n in contacts:
+            moment=arrive-.007
+            batch=max(0,bisect.bisect_right(track.ends,moment*length)-1)
+            image,tips=track.frame(moment)
+            def painted(x,y):
+                px,py=int(x*image.width()),int(y*image.height())
+                return any(min(image.pixelColor(a,b).getRgb()[:3])<248
+                           for a in range(max(0,px-3),min(image.width(),px+4))
+                           for b in range(max(0,py-3),min(image.height(),py+4)))
+            # Compare the actual portions visible together, including the
+            # approach/return near each endpoint. A landing is fixed for the
+            # whole flight; re-evaluating it each frame would cause jumps.
+            def separation(path):
+                gap=.5
+                for last_arrive,last_leave,other in recent[-2:]:
+                    for h in range(13):
+                        at=arrive+(leave-arrive)*h/12
+                        if at>last_leave+.018:break
+                        ix=round(12*max(0.,min(1.,(at-last_arrive)/(last_leave-last_arrive))))
+                        gap=min(gap,math.dist(path[h],other[ix]))
+                return gap
+            candidates=[]
+            for j in range(batch,max(-1,batch-10),-1):
+                for k,mark in enumerate(track.batches[j]):
+                    if mark.kind=="label":continue
+                    if mark.kind=="bar" and mark.data[2]*mark.data[3]>=.94*cw*ch:continue
+                    live=j==batch
+                    x,y=track.pen_at(j,k,moment,None if live else 0.)
+                    if not (.01*cw<x<.99*cw and .01*ch<y<.99*ch):continue
+                    if not painted(x/cw,y/ch):continue
+                    path=[]
+                    for h in range(13):
+                        f=h/12.
+                        x,y=track.pen_at(j,k,moment+f*(leave-arrive),None if live else f)
+                        if not (0<x<cw and 0<y<ch):break
+                        point=x/cw,y/ch
+                        if path and math.dist(path[-1],point)>.085:break
+                        path.append(point)
+                    if len(path)!=13:continue
+                    motion=sum(math.dist(a,b) for a,b in zip(path,path[1:]))
+                    spacing=separation(path)
+                    score=(3 if live else 0)+min(.32,spacing)*12+min(.2,motion)*8-.23*(batch-j)
+                    if spacing<.21:score-=11
+                    candidates.append((score,path))
+            if not candidates or max(c[0] for c in candidates)<0:
+                # Some plots begin with labels only. Select real ink already on
+                # the page, never coordinates from future data or other panels.
+                for x,y in tips:
+                    if 0<x<cw and 0<y<ch and painted(x/cw,y/ch):
+                        path=[(x/cw,y/ch)]*13
+                        candidates.append((min(.3,separation(path))*12-3.,path))
+                if not candidates or max(c[0] for c in candidates)<0:
+                    thumb=image.scaled(32,32,0,1)
+                    for row in range(1,31):
+                        for col in range(1,31):
+                            if min(thumb.pixelColor(col,row).getRgb()[:3])>248:continue
+                            x,y=(col+.5)/32,(row+.5)/32
+                            if painted(x,y):
+                                path=[(x,y)]*13
+                                candidates.append((min(.38,separation(path))*12-4.,path))
+            path=max(candidates,key=lambda pair:pair[0])[1] if candidates else [(.5,.5)]*13
+            recent.append((arrive,leave,path))
+            paths[lane,n]=path
+    finally:
+        track.reset()
+    return paths
+
+
 def install(window, panes):
     from PyQt5 import QtCore as C, QtGui as G, QtWidgets as W
     Pt, Rect, Qt = C.QPointF, C.QRectF, C.Qt
@@ -57,55 +160,9 @@ def install(window, panes):
             if not self.enabled or not self.playing():return
             self.dirty=True
             self.targets=[]
-            self.landings=[]
             for ix,(box,track,cw,ch) in enumerate(canvas.tracks):
                 if len(canvas.tracks)>1:
-                    # Sample the animation timeline once. Curves and bars late in
-                    # the drawing should not attract pointers on the first pass.
-                    timeline=[]
-                    for j,batch in enumerate(track.batches):
-                        at=track.ends[j+1]/max(1e-9,track.ends[-1])
-                        for mark in batch:
-                            if mark.kind=="dot":
-                                x,y=mark.data[:2]
-                            elif mark.kind=="bar":
-                                x,y,w,h=mark.data
-                                if w*h>=.94*cw*ch:continue
-                                x+=w*(.72 if w>h*1.45 else .5)
-                                y+=h*(.5 if w>h*1.45 else .35)
-                            elif mark.kind in ("stroke","band","area"):
-                                pts=mark.data[0]
-                                if not pts:continue
-                                a,b=pts[len(pts)//2-1],pts[len(pts)//2]
-                                x,y=(a[0]+b[0])*.5,(a[1]+b[1])*.5
-                            else:
-                                continue
-                            if .02*cw<x<.98*cw and .02*ch<y<.98*ch:
-                                timeline.append((at,(x/cw,y/ch)))
-                    # The first batch can last longer than the outward trip.
-                    # Sample its real in-flight tips before the first arrival,
-                    # so the four arrows have visible destinations.
-                    early=.17  # first arrival is at .39 / 2 of this plot
-                    if len(timeline)<4 or timeline[3][0]>early:
-                        seeds=[]
-                        try:
-                            for moment in (early*.25,early*.5,early*.75,early):
-                                image,tips=track.frame(moment)
-                                for x,y in tips:
-                                    if not (0<x<cw and 0<y<ch):continue
-                                    px,py=int(x*image.width()/cw),int(y*image.height()/ch)
-                                    if any(min(image.pixelColor(a,b).getRgb()[:3])<248
-                                           for a in range(max(0,px-3),min(image.width(),px+4))
-                                           for b in range(max(0,py-3),min(image.height(),py+4))):
-                                        seeds.append((moment,(x/cw,y/ch)))
-                        finally:
-                            track.reset()
-                        if seeds:
-                            timeline=sorted(timeline+seeds,key=lambda pair:pair[0])
-                    if not timeline:timeline=[(0.,(.5,.5))]
-                    times,marks=zip(*timeline)
-                    self.landings.append(times)
-                    self.targets.append(marks)
+                    self.targets.append(_contact_paths(track,cw,ch))
                     continue
                 # Prefer painted marks, and use actual path vertices for curves with no markers.
                 dots=[];bars=[];lines=[]
@@ -205,6 +262,55 @@ def install(window, panes):
                 self.raise_()
             self.update()
 
+        def page_routes(self,elapsed,canvas,origin,scale,total):
+            chart,progress=canvas.drawing_at(elapsed)
+            box=canvas.tracks[chart][0]
+            left=origin+box.topLeft()*scale
+            width,height=box.width()*scale,box.height()*scale
+            # The same table position connects the last return on this chart
+            # to the first departure on the next one.
+            for i,colour in enumerate(self.colours):
+                lane=(i+chart*3)%4
+                first,second=_LANES[lane]
+                index=int(progress>=(first[3]+second[0])*.5)
+                trip=2*chart+index
+                start,arrive,leave,end=second if index else first
+                phase=_phase(progress,start,arrive,leave,end)
+                def cell(n):
+                    return self.cells[(n*(1+total//7)+(i*total)//4)%total][0]
+                def pick(rect):
+                    return rect.center()+Pt(min(14,rect.width()*.19),2)
+                source,following=cell(trip),cell(trip+1)
+                block=following if phase>.64 else source
+                if chart!=window.page.active:block=Rect()
+                path=[left+Pt(width*x,height*y) for x,y in self.targets[chart][lane,index]]
+                a,b=pick(source),pick(following)
+                sign=-1 if (i+trip)%2 else 1
+                swing=sign*min(105.,self.height()*(.07+.028*lane))
+                def point(when):
+                    if when<arrive:
+                        t=_ease((when-start)/(arrive-start))
+                        u,v=a,path[0]
+                        bend=swing
+                    elif when<=leave:
+                        pos=(when-arrive)/(leave-arrive)*(len(path)-1)
+                        key=min(int(pos),len(path)-2)
+                        return path[key]+(path[key+1]-path[key])*(pos-key)
+                    else:
+                        t=_ease((when-leave)/(end-leave))
+                        u,v=path[-1],b
+                        bend=-swing*.76
+                    arc=4*t*(1-t)
+                    skew=(.25+.13*lane)*(1-2*t)
+                    px=u.x()+(v.x()-u.x())*t+bend*arc*skew*.42
+                    py=u.y()+(v.y()-u.y())*t+bend*arc*(1+skew)
+                    return Pt(px,max(9.,min(self.height()-18.,py)))
+                # Use real time for trail length so it carries smoothly from
+                # table flight through contact, then tapers on the way back.
+                tail=min(.044,.105*len(canvas.tracks)/canvas.duration)
+                points=[point(progress-tail*j/18) for j in range(19)]
+                yield colour,points,block,phase,trip
+
         def routes(self,elapsed):
             canvas=window.canvas
             paper,scale=canvas.frame_rect()
@@ -212,25 +318,17 @@ def install(window, panes):
             total=len(self.cells)
             count=len(canvas.tracks)
             if not total or not count or len(self.targets)!=count:return
-            multi=count>1
-            chart,progress=canvas.drawing_at(elapsed)
-            arrivals={}
+            if count>1:
+                yield from self.page_routes(elapsed,canvas,origin,scale,total)
+                return
+            chart=0
             duration=canvas.playback_time()
             for i,colour in enumerate(self.colours):
-                if multi:
-                    # Finish both trips at the table before moving on to
-                    # the next plot. Never choose the plot from the active tab.
-                    trips=2
-                    offset=(0.,.06,.03,.09)[i]
-                    span=1.-offset
-                    steps=max(0.,progress-offset)*trips/span
-                    enter,leave=.39,.64
-                else:
-                    delay=i*.145
-                    span=duration-delay-.10
-                    trips=max(2,round(span/(1.45,1.93,1.64,2.02)[i]))
-                    steps=max(0.,elapsed-delay)*trips/span
-                    enter,leave=.47,.56
+                delay=i*.145
+                span=duration-delay-.10
+                trips=max(2,round(span/(1.45,1.93,1.64,2.02)[i]))
+                steps=max(0.,elapsed-delay)*trips/span
+                enter,leave=.47,.56
                 steps=min(trips-1e-6,steps)
                 index=int(steps)
                 u=steps-index
@@ -244,30 +342,13 @@ def install(window, panes):
                 block=ref[0]
                 pick=block.center()+Pt(min(14,block.width()*.19),2)
                 row,col=current[1:]
-                if multi:
-                    landing=offset+(index+enter)*span/trips
-                    times=self.landings[chart]
-                    target=max(0,bisect.bisect_right(times,landing)-1)
-                    if chart!=window.page.active:
-                        block=Rect()
-                    # Spread the four tips over the visible strokes on this
-                    # plot; a later plot can never attract a pointer early.
-                    used=arrivals.setdefault(index,[])
-                    if used and target:
-                        def distance(k):
-                            x,y=anchors[k]
-                            return min(((x-a)*box.width())**2+((y-b)*box.height())**2 for a,b in used)
-                        target=max(range(max(0,target-18),target+1),key=distance)
-                    used.append(anchors[target])
-                elif len(anchors)==len(window.page.charts[chart].rows):
+                if len(anchors)==len(window.page.charts[chart].rows):
                     target=row%len(anchors)
                 else:
                     target=(row+index+i*max(1,len(anchors)//4)+col-1)%len(anchors)
                 ax,ay=anchors[target]
                 dest=origin+Pt((box.x()+ax*box.width())*scale,(box.y()+ay*box.height())*scale)
                 bend=(-1 if i in (0,2) else 1)*min(128.,self.height()*(.13+.03*i))
-                if multi:
-                    bend*=.58
                 if u>leave:bend=-bend
                 def point(phase):
                     if phase<=leave:
@@ -278,7 +359,7 @@ def install(window, panes):
                     arc=math.sin(math.pi*t)
                     y=pick.y()*(1.-t)+dest.y()*t+bend*arc
                     return Pt(pick.x()+(dest.x()-pick.x())*t,max(9.,min(self.height()-18.,y)))
-                tail=.088 if multi else .115
+                tail=.115
                 points=[point(max(leave if u>leave else 0.,u-tail*j/18)) for j in range(19)]
                 yield colour,points,block,u,trip
 
@@ -326,7 +407,11 @@ def install(window, panes):
                 painter.drawEllipse(p,23,23)
                 painter.save()
                 painter.translate(p)
-                painter.rotate(8 if phase<leave else -8)
+                if len(self.targets)>1:
+                    drift=p-pts[5]
+                    painter.rotate(12*math.tanh(drift.x()/35.)+5*math.tanh(drift.y()/25.))
+                else:
+                    painter.rotate(8 if phase<leave else -8)
                 painter.setPen(G.QPen(Qt.white,1.8,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))
                 painter.setBrush(G.QColor(colour))
                 painter.drawPath(self.pointer)
