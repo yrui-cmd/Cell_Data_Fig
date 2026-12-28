@@ -20,7 +20,6 @@ def install(window, panes):
             self.ticker=C.QTimer(self)
             self.ticker.setTimerType(Qt.PreciseTimer)
             self.ticker.timeout.connect(self.tick)
-            self.started=time.monotonic()
             self.targets=[]
             self.cells=[]
             self.current=[]
@@ -54,8 +53,7 @@ def install(window, panes):
         def restart(self):
             canvas=window.canvas
             self.stop()
-            if not self.enabled or canvas.svg is None:return
-            self.started=time.monotonic()
+            if not self.enabled or not self.playing():return
             self.dirty=True
             self.targets=[]
             for ix,(box,track,cw,ch) in enumerate(canvas.tracks):
@@ -123,9 +121,14 @@ def install(window, panes):
                 values.extend(group)
             return values or all_cells
 
+        def playing(self):
+            canvas=window.canvas
+            return (canvas.svg is not None and canvas.timer.isActive() and
+                    time.monotonic()-canvas.start < canvas.playback_time())
+
         def tick(self):
             canvas=window.canvas
-            if canvas.svg is None:
+            if not self.playing():
                 self.stop()
                 return
             if (not window.isVisible() or window.isMinimized() or
@@ -135,9 +138,7 @@ def install(window, panes):
                 self.hide()
                 self.ticker.setInterval(160)
                 return
-            elapsed=time.monotonic()-self.started
-            interval=16 if elapsed < canvas.duration+.3 else 26
-            if self.ticker.interval()!=interval:self.ticker.setInterval(interval)
+            if self.ticker.interval()!=16:self.ticker.setInterval(16)
             shape=(panes.geometry(),window.table.viewport().size(),window.canvas.geometry(),window.page.active)
             if shape!=self.last_geometry:
                 self.last_geometry=shape
@@ -165,8 +166,12 @@ def install(window, panes):
                 if chart>=len(self.targets) or chart>=len(canvas.tracks):return
                 box=canvas.tracks[chart][0]
                 anchors=self.targets[chart]
-                period=(1.72,1.93,1.82,2.12)[i]
-                steps=max(0.,elapsed-i*.19)/period
+                # Complete multiple round trips within the actual chart playback.
+                # Stagger departures and let each pointer return before the last frame.
+                delay=i*.145
+                span=canvas.playback_time()-delay-.10
+                trips=max(2,round(span/(1.45,1.93,1.64,2.02)[i]))
+                steps=min(trips-1e-6,max(0.,elapsed-delay)*trips/span)
                 index=int(steps)
                 u=steps-index
                 def cell(n):
@@ -197,9 +202,10 @@ def install(window, panes):
                 yield colour,points,block,u,index
 
         def paintEvent(self,event):
-            if not self.cells:return
-            now=time.monotonic()-self.started
+            if not self.cells or not self.playing():return
+            now=time.monotonic()-window.canvas.start
             painter=G.QPainter(self)
+            painter.setOpacity(max(0.,min(1.,(window.canvas.playback_time()-now)/.18)))
             painter.setRenderHint(G.QPainter.Antialiasing, True)
             self.current=[]
             for colour,pts,rect,phase,cycle in self.routes(now):

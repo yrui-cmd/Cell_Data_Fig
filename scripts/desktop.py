@@ -1322,13 +1322,15 @@ def _open_page(page, folder, dpi=600):
 
     class Canvas(QW.QWidget):
         chosen = QC.pyqtSignal(int)
+        finished = QC.pyqtSignal()
+        lead_in = 0.26
         colours = ["#2563eb", "#e64785", "#00a681", "#854ae8"]
 
         def __init__(self):
             super().__init__()
             self.timer = QC.QTimer(self)
             self.timer.setTimerType(Qt.PreciseTimer)
-            self.timer.timeout.connect(self.update)
+            self.timer.timeout.connect(self.advance)
             self.image = self.svg = None
             self.tracks = []
             self.tips = []
@@ -1356,6 +1358,20 @@ def _open_page(page, folder, dpi=600):
             self.tips = []
             self.start = time.monotonic()
             self.timer.start(16)
+            self.update()
+
+        def playback_time(self):
+            return self.lead_in + self.duration
+
+        def finish(self):
+            if self.timer.isActive():
+                self.timer.stop()
+                self.finished.emit()
+
+        def advance(self):
+            # A minimized window may skip paintEvent. End playback on the same clock.
+            if time.monotonic() - self.start >= self.playback_time():
+                self.finish()
             self.update()
 
         def frame_rect(self):
@@ -1396,11 +1412,11 @@ def _open_page(page, folder, dpi=600):
             p.setRenderHint(QG.QPainter.SmoothPixmapTransform)
             p.translate(area.topLeft())
             now = time.monotonic()
-            elapsed = now-self.start-0.26
+            elapsed = now-self.start-self.lead_in
             progress = elapsed/self.duration
             cursors = []
             if progress >= 1:
-                self.timer.stop()
+                self.finish()
                 p.drawImage(QC.QRectF(0,0,area.width(),area.height()),self.image)
             elif progress > 0:
                 for i,(box,track,cw,ch) in enumerate(self.tracks):
@@ -1495,16 +1511,6 @@ def _open_page(page, folder, dpi=600):
             self.export.setMenu(menu)
             bar.addWidget(self.export)
             layout.addLayout(bar)
-            self.notice = QW.QPushButton()
-            self.notice.setObjectName("replaceNotice")
-            self.notice.setIcon(self.style().standardIcon(QW.QStyle.SP_MessageBoxWarning))
-            self.notice.setIconSize(QC.QSize(16,16))
-            self.notice.setStyleSheet("QPushButton {color:#844009;background:#fff4db;border:1px solid #f0cc87;border-radius:6px;padding:6px 11px;font-size:14px;text-align:left;font-weight:600;} QPushButton:hover{background:#ffebc1;}")
-            self.notice.setSizePolicy(QW.QSizePolicy.Ignored,QW.QSizePolicy.Fixed)
-            self.notice.setCursor(Qt.PointingHandCursor)
-            self.notice.clicked.connect(self.show_guide)
-            self.notice_text=""
-            layout.addWidget(self.notice)
             panes = QW.QSplitter(Qt.Horizontal)
             panes.setChildrenCollapsible(False)
             panes.setHandleWidth(4)
@@ -1528,6 +1534,7 @@ def _open_page(page, folder, dpi=600):
             layout.addWidget(panes,1)
             import motion
             self.motion=motion.install(self,panes)
+            self.canvas.finished.connect(self.motion.stop)
             lm.addSeparator()
             self.motion_action=lm.addAction("多鼠标往返与拖尾")
             self.motion_action.setCheckable(True)
@@ -1570,46 +1577,6 @@ def _open_page(page, folder, dpi=600):
             self.remove.setEnabled(n>1)
             self.layout_button.setText("A4 横向" if page.landscape else "A4 纵向")
 
-            self.update_guide()
-
-        def resizeEvent(self, event):
-            super().resizeEvent(event)
-            if hasattr(self,"notice_text"):
-                self.fit_notice()
-
-        def fit_notice(self):
-            fm=self.notice.fontMetrics()
-            space=max(80,self.width()-89)
-            detail="    ›    查看替换项与算法"
-            content=fm.elidedText(self.notice_text,Qt.ElideRight,max(50,space-fm.horizontalAdvance(detail)))
-            self.notice.setText((content+detail).replace("&","&&"))
-
-        def update_guide(self):
-            import guidance
-            self.review=guidance.for_chart(page,page.current)
-            self.notice_text="换数必查    "+guidance.brief(self.review)
-            self.notice.setToolTip("双击表头可改轴名与单位。点击此处查看固定标注和计算说明。")
-            self.fit_notice()
-
-        def show_guide(self):
-            import guidance
-            self.update_guide()
-            d=QW.QDialog(self)
-            d.setWindowTitle("换数必读  ·  "+page.current.key)
-            d.resize(min(710,self.width()),min(540,self.height()))
-            layout=QW.QVBoxLayout(d)
-            text=QW.QPlainTextEdit()
-            text.setReadOnly(True)
-            text.setStyleSheet("background:#fff;color:#21384f;padding:12px;border:1px solid #dae2e9;")
-            text.setPlainText(guidance.body(self.review)+"\n\n双击左侧表头修改名称或单位。单元格可直接改数，改后点击“重新绘制”。")
-            layout.addWidget(text)
-            close=QW.QPushButton("返回画板")
-            close.setObjectName("draw")
-            close.clicked.connect(d.accept)
-            layout.addWidget(close,0,Qt.AlignRight)
-            d.exec_()
-            d.deleteLater()
-
         def rename_column(self,col):
             if not 0<=col<len(headers):return
             name,ok=QW.QInputDialog.getText(self,"替换表头","列名、指标或单位（保留必要的格式前缀）",text=headers[col])
@@ -1647,7 +1614,6 @@ def _open_page(page, folder, dpi=600):
             self.debounce.stop()
             try:
                 self.canvas.play()
-                self.update_guide()
                 self.motion.restart()
                 return True
             except Exception as exc:
