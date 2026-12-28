@@ -67,6 +67,7 @@ def main(argv=None):
     p.add_argument('--builtin',action='store_true',help='只显示 8 个内置模板')
     p.add_argument('--page',type=int,default=1,help='已入库模板预览页码')
     p.add_argument('--guide',metavar='编号',help='静默列出当前画法的固定文字、换数要求及计算提示')
+    p.add_argument('--style',metavar='编号',help='为选定样式创建独立项目，只提取参考画法，不把样例数据当成结果')
     p.add_argument('--library-status' ,action='store_true',help='查看本机入库数量，不联网')
     a=p.parse_intermixed_args(argv)
     if a.welcome or a.welcome_once:
@@ -112,9 +113,22 @@ def dispatch(a,db,book):
             return guidance.describe(key,db[key]["group"],rows[0],rows[1:])
         hdr,rows=book.table(key)
         return guidance.describe(key,book.info[key]["group"],hdr,rows,book.source(key),book.info[key].get("notes",""))
+    if a.style:
+        if (a.layout or a.add or a.output or a.formats or a.board or a.guide or a.list or
+                a.templates is not None or a.choices or a.pick or not a.out):
+            raise ValueError("--style 编号 单独使用，指定 --out 新项目目录，可附加用户 CSV。")
+        import style_review, gallery_runtime
+        library=gallery_runtime.Selection(ROOT,db,book,safe)
+        print(json.dumps(style_review.prepare(library,resolve(a.style),a.out,a.input),ensure_ascii=False,indent=2))
+        return
     if a.guide:
         key=resolve(a.guide)
-        print(json.dumps(review(key),ensure_ascii=False,indent=2))
+        import style_review
+        data=review(key)
+        if key not in db:
+            data.update(style_review.inventory(book.source(key)))
+        data["workflow"]="样图仅供选样。先核实源数据和分析方法，固定标注或算法不适用时，以 --style "+key+" 创建独立项目。"
+        print(json.dumps(data,ensure_ascii=False,indent=2))
         return
     def show(result,query,pick=None):
         result={"attention":guidance.NOTICE,**result}

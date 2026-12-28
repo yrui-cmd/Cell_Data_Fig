@@ -84,6 +84,9 @@ def draw(root, db, book, safe, args, queue, out, live):
             raise ValueError(f"没有找到数据表 {path}")
         chart=known.add(key,path=path)
         chart.image()
+        if path is not None:
+            import style_review
+            style_review.check_direct(known,chart)
         charts.append(chart)
     page=desktop._Page(known,charts,args.columns or 0,args.landscape,0)
     out.mkdir(parents=True,exist_ok=True)

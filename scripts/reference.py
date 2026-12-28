@@ -206,7 +206,11 @@ def marks(svg):
 def verify(directory):
     p = external(directory)
     summary = check(p)
-    a, b = [marks(read(p / f)) for f in OUTPUTS]
+    rendered=[read(p / f) for f in OUTPUTS]
+    if (p / "模板核查.json").exists():
+        import style_review
+        style_review.validate_project(p,*rendered)
+    a, b = [marks(svg) for svg in rendered]
     require(a != b, "换数后非文字图元未改变。请核对数值到图元的映射")
     return {**summary, "mark_counts": [len(a), len(b)], "non_text_changed": True}
 
@@ -225,6 +229,9 @@ def render_pair(directory, render):
                 "相同数据重复绘制时图元变化。请固定随机种子或去掉不稳定因素")
         results.append(svg)
     require(outlines[0] != outlines[1], "仅文字变化或图形未变，请检查数据映射")
+    if (p / "模板核查.json").exists():
+        import style_review
+        style_review.validate_project(p,*results)
     for name in OUTPUTS:
         path = p / name
         require(not path.is_symlink() and (not path.exists() or path.stat().st_nlink == 1),
