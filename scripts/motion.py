@@ -1,0 +1,245 @@
+"""Decorative pointer layer. It never sends input events or paints into chart pixels."""
+import math
+import time
+
+
+def install(window, panes):
+    from PyQt5 import QtCore as C, QtGui as G, QtWidgets as W
+    Pt, Rect, Qt = C.QPointF, C.QRectF, C.Qt
+
+    class Overlay(W.QWidget):
+        colours = ("#145eff","#f03b85","#009d88","#804af1")
+
+        def __init__(self):
+            super().__init__(window)
+            self.setObjectName("cursorLayer")
+            self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+            self.setAttribute(Qt.WA_NoSystemBackground, True)
+            self.setFocusPolicy(Qt.NoFocus)
+            self.enabled=True
+            self.ticker=C.QTimer(self)
+            self.ticker.setTimerType(Qt.PreciseTimer)
+            self.ticker.timeout.connect(self.tick)
+            self.started=time.monotonic()
+            self.targets=[]
+            self.cells=[]
+            self.current=[]
+            self.last_geometry=None
+            self.dirty=True
+            self.hide()
+            self.pointer=G.QPainterPath()
+            self.pointer.moveTo(0,0)
+            for x,y in [(3.1,20),(8.3,15.4),(12,23.4),(16.8,21.1),(12.7,13.2),(20.8,13.0)]:
+                self.pointer.lineTo(x,y)
+            self.pointer.closeSubpath()
+            v=window.table
+            for signal in (v.verticalScrollBar().valueChanged,v.horizontalScrollBar().valueChanged,
+                           v.horizontalHeader().sectionResized,v.verticalHeader().sectionResized,
+                           v.model().modelReset,panes.splitterMoved):
+                signal.connect(self.invalidate)
+
+        def invalidate(self,*_):
+            self.dirty=True
+
+        def stop(self):
+            self.ticker.stop()
+            self.current=[]
+            self.hide()
+
+        def toggle(self, value):
+            self.enabled=bool(value)
+            if self.enabled:self.restart()
+            else:self.stop()
+
+        def restart(self):
+            canvas=window.canvas
+            self.stop()
+            if not self.enabled or canvas.svg is None:return
+            self.started=time.monotonic()
+            self.dirty=True
+            self.targets=[]
+            for ix,(box,track,cw,ch) in enumerate(canvas.tracks):
+                # Prefer painted marks, and use actual path vertices for curves with no markers.
+                dots=[];bars=[];lines=[]
+                for batch in track.batches:
+                    for mark in batch:
+                        if mark.kind=="dot":
+                            dots.append(mark.data[:2])
+                        elif mark.kind=="bar":
+                            x,y,w,h=mark.data
+                            if w*h<.94*cw*ch:
+                                bars.append((x+w*.72,y+h*.5) if w>h*1.45 else (x+w*.5,y+h*.35))
+                        elif mark.kind in ("stroke","area","band"):
+                            pts=mark.data[0]
+                            if len(pts)>2 and len(lines)<1600:
+                                lines.extend(pts[::max(1,len(pts)//48)])
+                chart=window.page.charts[ix]
+                n=len(chart.rows)
+                # Omit legend swatches and put sorted time points back into table order.
+                if n and chart.key=="C0059_K" and len(dots)>=n:
+                    order={name:j for j,name in enumerate(dict.fromkeys(r[0] for r in chart.rows))}
+                    try:
+                        by_row=sorted(range(n),key=lambda j:(order[chart.rows[j][0]],float(chart.rows[j][1])))
+                        dots=[dot for _,dot in sorted(zip(by_row,dots[-n:]))]
+                    except (ValueError,IndexError):
+                        dots=dots[-n:]
+                elif n and chart.key=="C0009_F":
+                    dots=dots[:n]
+                elif n and chart.key=="C0086_T":
+                    bars=bars[-n:]
+                self.targets.append([(x/cw,y/ch) for x,y in (dots or bars or lines)
+                                     if 0<=x<=cw and 0<=y<=ch] or [(.5,.5)])
+            self.ticker.start(16)
+            self.tick()
+
+        def origin(self,widget):
+            return Pt(widget.mapTo(window,C.QPoint(0,0))-self.pos())
+
+        def visible_cells(self):
+            table=window.table
+            vp=table.viewport()
+            origin=self.origin(vp)
+            top=max(0,table.rowAt(0))
+            first=max(0,table.columnAt(0))
+            values=[];all_cells=[]
+            data=window.page.current
+            for i in range(top,min(len(data.rows),top+60)):
+                if table.rowViewportPosition(i)>=vp.height():break
+                group=[]
+                for j in range(first,min(len(data.headers),first+24)):
+                    if table.columnViewportPosition(j)>=vp.width():break
+                    box=table.visualRect(table.model().index(i,j)).intersected(vp.rect())
+                    if box.width()<18 or box.height()<12:continue
+                    rect=Rect(box).translated(origin)
+                    item=(rect,i,j)
+                    all_cells.append(item)
+                    try:number=float(data.rows[i][j])
+                    except (TypeError,ValueError,IndexError):continue
+                    if not math.isfinite(number):continue
+                    if data.key=="V006" and j not in (1,2,3):continue
+                    if data.key in ("C0059_K","C0009_F") and j==0:continue
+                    if data.key=="C0074_D" and j!=1:continue
+                    group.append(item)
+                values.extend(group)
+            return values or all_cells
+
+        def tick(self):
+            canvas=window.canvas
+            if canvas.svg is None:
+                self.stop()
+                return
+            if (not window.isVisible() or window.isMinimized() or
+                    W.QApplication.activeModalWidget() is not None or
+                    window.table.state()==W.QAbstractItemView.EditingState or
+                    (not window.isActiveWindow() and W.QApplication.platformName()!="offscreen")):
+                self.hide()
+                self.ticker.setInterval(160)
+                return
+            elapsed=time.monotonic()-self.started
+            interval=16 if elapsed < canvas.duration+.3 else 26
+            if self.ticker.interval()!=interval:self.ticker.setInterval(interval)
+            shape=(panes.geometry(),window.table.viewport().size(),window.canvas.geometry(),window.page.active)
+            if shape!=self.last_geometry:
+                self.last_geometry=shape
+                self.setGeometry(panes.geometry())
+                self.dirty=True
+            if self.dirty:
+                self.cells=self.visible_cells()
+                self.dirty=False
+            if not self.cells or not canvas.tracks:
+                self.hide()
+                return
+            if not self.isVisible():
+                self.show()
+                self.raise_()
+            self.update()
+
+        def routes(self,elapsed):
+            canvas=window.canvas
+            paper,scale=canvas.frame_rect()
+            origin=self.origin(canvas)+paper.topLeft()
+            total=len(self.cells)
+            if not total:return
+            for i,colour in enumerate(self.colours):
+                chart=window.page.active
+                if chart>=len(self.targets) or chart>=len(canvas.tracks):return
+                box=canvas.tracks[chart][0]
+                anchors=self.targets[chart]
+                period=(1.72,1.93,1.82,2.12)[i]
+                steps=max(0.,elapsed-i*.19)/period
+                index=int(steps)
+                u=steps-index
+                def cell(n):
+                    return self.cells[(n*(1+total//7)+(i*total)//4)%total]
+                current,following=cell(index),cell(index+1)
+                ref=following if u>.56 else current
+                block=ref[0]
+                pick=block.center()+Pt(min(14,block.width()*.19),2)
+                row,col=current[1:]
+                if len(anchors)==len(window.page.current.rows):
+                    target=row%len(anchors)
+                else:
+                    target=(row+index+i*max(1,len(anchors)//4)+col-1)%len(anchors)
+                ax,ay=anchors[target]
+                dest=origin+Pt((box.x()+ax*box.width())*scale,(box.y()+ay*box.height())*scale)
+                bend=(-1 if i in (0,2) else 1)*min(128.,self.height()*(.13+.03*i))
+                if u>.56:bend=-bend
+                def point(phase):
+                    if phase<=.56:
+                        t=min(1.,max(0.,(phase-.085)/.385))
+                    else:
+                        t=1.-min(1.,max(0.,(phase-.56)/.385))
+                    t=t*t*(3.-2.*t)
+                    arc=math.sin(math.pi*t)
+                    y=pick.y()*(1.-t)+dest.y()*t+bend*arc
+                    return Pt(pick.x()+(dest.x()-pick.x())*t,max(9.,min(self.height()-18.,y)))
+                points=[point(max(.56 if u>.56 else 0.,u-.115*j/18)) for j in range(19)]
+                yield colour,points,block,u,index
+
+        def paintEvent(self,event):
+            if not self.cells:return
+            now=time.monotonic()-self.started
+            painter=G.QPainter(self)
+            painter.setRenderHint(G.QPainter.Antialiasing, True)
+            self.current=[]
+            for colour,pts,rect,phase,cycle in self.routes(now):
+                p=pts[0]
+                self.current.append((p.x(),p.y(),cycle,phase))
+                c=G.QColor(colour)
+                if phase<.115 or phase>.923:
+                    c.setAlpha(24)
+                    painter.setBrush(c)
+                    c.setAlpha(165)
+                    painter.setPen(G.QPen(c,1.4))
+                    painter.drawRoundedRect(rect.adjusted(1,1,-1,-1),4,4)
+                for k in range(len(pts)-1,0,-1):
+                    if (pts[k]-pts[k-1]).manhattanLength()<.15:continue
+                    f=1-(k-1)/len(pts)
+                    for alpha,width in ((38,10.),(217,4.2)):
+                        c.setAlpha(round(alpha*f**1.35))
+                        painter.setPen(G.QPen(c,max(.5,width*f),Qt.SolidLine,Qt.RoundCap))
+                        painter.drawLine(pts[k],pts[k-1])
+                if .47<=phase<.56:
+                    f=(phase-.47)/.09
+                    c.setAlpha(round(190*(1-f)))
+                    painter.setPen(G.QPen(c,2))
+                    painter.setBrush(Qt.NoBrush)
+                    painter.drawEllipse(p,5+17*f,5+17*f)
+                glow=G.QRadialGradient(p,23)
+                c.setAlpha(88)
+                glow.setColorAt(0,c)
+                c.setAlpha(0)
+                glow.setColorAt(1,c)
+                painter.setPen(Qt.NoPen)
+                painter.setBrush(glow)
+                painter.drawEllipse(p,23,23)
+                painter.save()
+                painter.translate(p)
+                painter.rotate(8 if phase<.56 else -8)
+                painter.setPen(G.QPen(Qt.white,1.8,Qt.SolidLine,Qt.RoundCap,Qt.RoundJoin))
+                painter.setBrush(G.QColor(colour))
+                painter.drawPath(self.pointer)
+                painter.restore()
+            painter.end()
+
+    return Overlay()

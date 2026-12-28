@@ -86,6 +86,11 @@ def draw(root, db, book, safe, args, queue, out, live):
         chart.image()
         charts.append(chart)
     page=desktop._Page(known,charts,args.columns or 0,args.landscape,0)
+    import guidance
+    for chart in charts:
+        note=guidance.for_chart(page,chart)
+        print(f"【换数必查 {chart.key}】 {guidance.brief(note)}",file=sys.stderr)
+        print(f"【计算提示】 {note['calculation']}  详见 --guide {chart.key}",file=sys.stderr)
     out.mkdir(parents=True,exist_ok=True)
     if args.output:
         fmt=args.output.suffix.lower().lstrip('.')

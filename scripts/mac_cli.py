@@ -15,7 +15,7 @@ def cli():
     os.environ["QT_PLUGIN_PATH"]=str(plugins)
     os.environ["QT_QPA_PLATFORM_PLUGIN_PATH"]=str(plugins/"platforms")
     os.environ.setdefault("SSL_CERT_FILE",str(runtime/"cacert.pem"))
-    targets={"--install":scripts.parent/"install.py","--delivery":scripts/"delivery.py",
+    targets={"--calculate":scripts/"calculations.py","--install":scripts.parent/"install.py","--delivery":scripts/"delivery.py",
              "--library":scripts/"library_store.py","--reference":scripts/"reference.py",
              "--build":scripts/"board.py"}
     path=scripts.parent/"图库.py"

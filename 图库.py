@@ -66,7 +66,8 @@ def main(argv=None):
     p.add_argument('output',nargs='?',type=Path)
     p.add_argument('--builtin',action='store_true',help='只显示 8 个内置模板')
     p.add_argument('--page',type=int,default=1,help='已入库模板预览页码')
-    p.add_argument('--library-status',action='store_true',help='查看本机入库数量，不联网')
+    p.add_argument('--guide',metavar='编号',help='静默列出当前画法的固定文字、换数要求及计算提示')
+    p.add_argument('--library-status' ,action='store_true',help='查看本机入库数量，不联网')
     a=p.parse_intermixed_args(argv)
     if a.welcome or a.welcome_once:
         import runpy
@@ -102,7 +103,27 @@ def dispatch(a,db,book):
             if key is not None:return key
         return get_key(arg,db)
 
+    import guidance
+    def review(key):
+        if key in db:
+            import csv
+            with safe(db[key],"csv").open(encoding="utf-8-sig",newline="") as handle:
+                rows=list(csv.reader(handle))
+            return guidance.describe(key,db[key]["group"],rows[0],rows[1:])
+        hdr,rows=book.table(key)
+        return guidance.describe(key,book.info[key]["group"],hdr,rows,book.source(key),book.info[key].get("notes",""))
+    if a.guide:
+        key=resolve(a.guide)
+        print(json.dumps(review(key),ensure_ascii=False,indent=2))
+        return
     def show(result,query,pick=None):
+        result={"attention":guidance.NOTICE,**result}
+        for item in result['choices']:
+            d=review(item['id'])
+            item.update(replace=d['replace'],fixed_text=[v['text'] for v in d['check_code'][:10]],
+                        statistical_columns=d['statistical_columns'],calculation=d['calculation'],
+                        calculation_example=d['example'],details="--guide "+item['id'])
+
         # A preview is a visible action. Pure metadata requests and unattended jobs are silent.
         visible = not a.no_live and (not a.list or a.live or a.templates is not None or a.choices or a.pick)
         if visible and sys.platform in ('win32','darwin'):

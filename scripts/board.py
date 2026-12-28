@@ -37,7 +37,7 @@ def freeze(directory,source,sc,dest):
     digest=hashlib.sha256(source.encode('utf8')).hexdigest()
     with tempfile.TemporaryDirectory(prefix='cdf_pack_')as tmp:
         work=Path(tmp)
-        for f in ['desktop.py','portable.py','catalog_read.py']:shutil.copyfile(HERE/f,work/f)
+        for f in ['desktop.py','portable.py','catalog_read.py','motion.py','guidance.py','calculations.py']:shutil.copyfile(HERE/f,work/f)
         shutil.copyfile(work/'desktop.py',work/'board_source.txt')
         with zipfile.ZipFile(work/'templates.zip','w',zipfile.ZIP_DEFLATED)as z:
             z.writestr('index.json',json.dumps({key:dict(title=sc['TITLE'],group='参考图',sha256=digest)},ensure_ascii=False))
@@ -45,7 +45,9 @@ def freeze(directory,source,sc,dest):
             z.writestr(key+'.csv',(directory/'数据.csv').read_bytes())
         args=[sys.executable,'-B','-m','PyInstaller','--onefile','--windowed','--noupx','--name','LocalDrawing',
               '--add-data','templates.zip;.','--add-data','board_source.txt;.','--log-level','WARN']
-        for dep in ('decimal','catalog_read','PIL.PngImagePlugin','PIL.TiffImagePlugin','statistics','html',
+        for meta in ("motion","guidance","calculations"):
+            args+=["--add-data",meta+".py;.","--hidden-import",meta]
+        for dep in ('decimal','catalog_read' ,'PIL.PngImagePlugin','PIL.TiffImagePlugin','statistics','html',
                     'colorsys','decimal','itertools','random','bisect','fractions','dataclasses','collections','operator'):
             args+=['--hidden-import',dep]
         subprocess.run([*args,'portable.py'],cwd=work,check=True)
@@ -75,6 +77,12 @@ def build(directory,exe=False,app=False):
     reference.require(not filename.is_symlink() and (not filename.exists() or filename.stat().st_nlink==1),'不得覆盖链接文件')
     if filename.exists() and GLUE not in filename.read_text('utf-8-sig'):
         raise ValueError('已有其他画板.py，请将本项目放在独立目录中。')
+    for name in ("guidance.py","calculations.py","motion.py"):
+        dest=p/name
+        source=(HERE/name).read_bytes()
+        if dest.is_symlink() or (dest.exists() and (not dest.is_file() or dest.read_bytes()!=source)):
+            raise ValueError("项目有同名文件，请使用独立目录。"+name)
+        if not dest.exists():dest.write_bytes(source)
     filename.write_bytes(module.encode('utf8'))
     if exe:
         if sys.platform!='win32':raise ValueError('制作 Windows EXE 需要在 Windows 上运行。')

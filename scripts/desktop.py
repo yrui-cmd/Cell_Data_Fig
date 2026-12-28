@@ -1094,6 +1094,8 @@ class _Library:
         if _PORTABLE:
             return self.book.source(key)
         source = self.entries[key].read_text("utf-8-sig").split(_DESKTOP, 1)[0]
+        if source.startswith("# Cell_Data_Fig replacement notes\n"):
+            source=source.partition("# End replacement notes\n")[2]
         if key not in self.loaded and _digest(source) != self.info[key].get("sha256"):
             raise ValueError("模板已变更，请核对本地模板。")
         return source
@@ -1188,16 +1190,28 @@ class _Page:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED, compresslevel=4) as z:
+            import guidance
+            helpers={name+".py":guidance.module_source(name,__file__) for name in ("guidance","motion","calculations")}
+            for name,data in helpers.items():z.writestr(name,data)
             dirs = []
             for i, c in enumerate(self.charts, 1):
                 folder = f"{i:02d}_{_safe_name(c.title)}"
                 dirs.append(folder)
-                z.writestr(folder + "/绘图.py", self.lib.source(c.key) + self.lib.desktop)
+                review=guidance.for_chart(self,c)
+                intro="# Cell_Data_Fig replacement notes\n"+guidance.export_header(review)+"# End replacement notes\n"
+                txt=guidance.body(review)
+                offset=intro.count("\n")
+                for item in review['check_code']:
+                    line=item['line']
+                    txt=txt.replace(f"第 {line} 行    {item['text']}",f"第 {line+offset} 行    {item['text']}")
+                z.writestr(folder+"/00_换数必读.md","# "+txt+"\n")
+                for name,data in helpers.items():z.writestr(folder+"/"+name,data)
+                z.writestr(folder + "/绘图.py", intro + self.lib.source(c.key) + self.lib.desktop)
                 z.writestr(folder + "/数据.csv", _table_bytes(c.headers, c.rows))
             z.writestr("整页.py", _PAGE_START.format(dirs=repr(dirs), cols=self.columns,
                                                   horizontal=self.landscape, active=self.active))
             z.writestr("requirements.txt", "PyQt5>=5.15\nresvg-py==0.5.0\nPillow>=10\n")
-            z.writestr("说明.txt", "用 Python 3.10 或以上版本执行 python -m pip install -r requirements.txt。\n"
+            z.writestr("说明.txt", "⚠ 先看各图目录的 00_换数必读.md。样例组名和统计结果不能直接沿用。\n用 Python 3.10 或以上版本执行 python -m pip install -r requirements.txt。\n"
                        "双击整页.py 打开可编辑的 A4 页面。替换各文件夹中的数据.csv 后，运行 python 整页.py --formats svg,png,tif,pdf --out 结果。\n"
                        "每个子目录中的绘图.py 都包含实际绘图代码，可以单独执行。按原来列顺序换表，统计标注请自行核对。\n"
                        "导出可编辑应用时请用同版 Skill 载入数据，在 Windows 选择 EXE，在 macOS 选择 APP。")
@@ -1205,6 +1219,7 @@ class _Page:
 
 
 _PAGE_START = '''# -*- coding: utf-8 -*-
+# ⚠ 换数前，逐图阅读 00_换数必读.md，核对固定标注和计算口径。
 from pathlib import Path
 import runpy
 
@@ -1402,26 +1417,6 @@ def _open_page(page, folder, dpi=600):
                 p.setBrush(Qt.NoBrush)
                 p.drawRoundedRect(QC.QRectF(b.x()*scale,b.y()*scale,b.width()*scale,b.height()*scale).adjusted(-2,-2,2,2),3,3)
             self.tips = cursors
-            for x, y, colour in cursors:
-                p.save()
-                p.translate(x, y)
-                halo = QG.QRadialGradient(0, 0, 23)
-                halo.setColorAt(0, QG.QColor("#55" + colour[1:]))
-                halo.setColorAt(1, Qt.transparent)
-                p.setPen(Qt.NoPen)
-                p.setBrush(halo)
-                p.drawEllipse(QC.QPointF(), 23, 23)
-                p.setPen(QG.QPen(Qt.white, 1.7, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-                p.setBrush(QG.QColor(colour))
-                p.drawPolygon(
-                    QG.QPolygon(
-                        [
-                            QC.QPoint(a, b)
-                            for a, b in [(0, 0), (3, 20), (8, 15), (12, 23), (16, 21), (12, 13), (20, 13)]
-                        ]
-                    )
-                )
-                p.restore()
 
     class Window(QW.QWidget):
         def __init__(self):
@@ -1500,6 +1495,16 @@ def _open_page(page, folder, dpi=600):
             self.export.setMenu(menu)
             bar.addWidget(self.export)
             layout.addLayout(bar)
+            self.notice = QW.QPushButton()
+            self.notice.setObjectName("replaceNotice")
+            self.notice.setIcon(self.style().standardIcon(QW.QStyle.SP_MessageBoxWarning))
+            self.notice.setIconSize(QC.QSize(16,16))
+            self.notice.setStyleSheet("QPushButton {color:#844009;background:#fff4db;border:1px solid #f0cc87;border-radius:6px;padding:6px 11px;font-size:14px;text-align:left;font-weight:600;} QPushButton:hover{background:#ffebc1;}")
+            self.notice.setSizePolicy(QW.QSizePolicy.Ignored,QW.QSizePolicy.Fixed)
+            self.notice.setCursor(Qt.PointingHandCursor)
+            self.notice.clicked.connect(self.show_guide)
+            self.notice_text=""
+            layout.addWidget(self.notice)
             panes = QW.QSplitter(Qt.Horizontal)
             panes.setChildrenCollapsible(False)
             panes.setHandleWidth(4)
@@ -1521,6 +1526,18 @@ def _open_page(page, folder, dpi=600):
             panes.addWidget(self.canvas)
             panes.setSizes([510,750])
             layout.addWidget(panes,1)
+            import motion
+            self.motion=motion.install(self,panes)
+            lm.addSeparator()
+            self.motion_action=lm.addAction("多鼠标往返与拖尾")
+            self.motion_action.setCheckable(True)
+            self.motion_action.setChecked(True)
+            self.motion_action.setShortcut(QG.QKeySequence("Ctrl+Shift+M"))
+            self.motion_action.setShortcutContext(Qt.WindowShortcut)
+            self.addAction(self.motion_action)
+            self.motion_action.toggled.connect(self.motion.toggle)
+            self.table.horizontalHeader().sectionDoubleClicked.connect(self.rename_column)
+            self.table.horizontalHeader().setToolTip("双击表头，可替换指标、单位或图例。")
             self.debounce = QC.QTimer(self)
             self.debounce.setSingleShot(True)
             self.debounce.timeout.connect(self.redraw)
@@ -1553,6 +1570,64 @@ def _open_page(page, folder, dpi=600):
             self.remove.setEnabled(n>1)
             self.layout_button.setText("A4 横向" if page.landscape else "A4 纵向")
 
+            self.update_guide()
+
+        def resizeEvent(self, event):
+            super().resizeEvent(event)
+            if hasattr(self,"notice_text"):
+                self.fit_notice()
+
+        def fit_notice(self):
+            fm=self.notice.fontMetrics()
+            space=max(80,self.width()-89)
+            detail="    ›    查看替换项与算法"
+            content=fm.elidedText(self.notice_text,Qt.ElideRight,max(50,space-fm.horizontalAdvance(detail)))
+            self.notice.setText((content+detail).replace("&","&&"))
+
+        def update_guide(self):
+            import guidance
+            self.review=guidance.for_chart(page,page.current)
+            self.notice_text="换数必查    "+guidance.brief(self.review)
+            self.notice.setToolTip("双击表头可改轴名与单位。点击此处查看固定标注和计算说明。")
+            self.fit_notice()
+
+        def show_guide(self):
+            import guidance
+            self.update_guide()
+            d=QW.QDialog(self)
+            d.setWindowTitle("换数必读  ·  "+page.current.key)
+            d.resize(min(710,self.width()),min(540,self.height()))
+            layout=QW.QVBoxLayout(d)
+            text=QW.QPlainTextEdit()
+            text.setReadOnly(True)
+            text.setStyleSheet("background:#fff;color:#21384f;padding:12px;border:1px solid #dae2e9;")
+            text.setPlainText(guidance.body(self.review)+"\n\n双击左侧表头修改名称或单位。单元格可直接改数，改后点击“重新绘制”。")
+            layout.addWidget(text)
+            close=QW.QPushButton("返回画板")
+            close.setObjectName("draw")
+            close.clicked.connect(d.accept)
+            layout.addWidget(close,0,Qt.AlignRight)
+            d.exec_()
+            d.deleteLater()
+
+        def rename_column(self,col):
+            if not 0<=col<len(headers):return
+            name,ok=QW.QInputDialog.getText(self,"替换表头","列名、指标或单位（保留必要的格式前缀）",text=headers[col])
+            if not ok or not name.strip() or name.strip()==headers[col]:return
+            old=headers[col]
+            headers[col]=name.strip()
+            page.current.svg=None
+            try:
+                page.current.image()
+            except Exception as exc:
+                headers[col]=old
+                page.current.svg=None
+                QW.QMessageBox.warning(self,"表头与模板不匹配",str(exc))
+                return
+            self.model.headerDataChanged.emit(Qt.Horizontal,col,col)
+            self.fit_columns()
+            self.redraw()
+
         def fit_columns(self):
             fm = self.table.fontMetrics()
             space = self.table.viewport().width()-2
@@ -1572,8 +1647,11 @@ def _open_page(page, folder, dpi=600):
             self.debounce.stop()
             try:
                 self.canvas.play()
+                self.update_guide()
+                self.motion.restart()
                 return True
             except Exception as exc:
+                self.motion.stop()
                 self.canvas.timer.stop()
                 self.canvas.svg = None
                 self.canvas.update()

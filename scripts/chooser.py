@@ -53,6 +53,10 @@ def choose_chart(lib, managed=False):
     controls.addWidget(group)
     controls.addWidget(field,1)
     layout.addLayout(controls)
+    hint=W.QLabel("【换数必查】样表仅供选图。请替换分组、轴名和单位，重新计算误差与统计标注。")
+    hint.setStyleSheet("background:#fff3d9;color:#7f410d;font-weight:600;font-size:13px;padding:6px 10px;border-radius:6px;")
+    hint.setWordWrap(True)
+    layout.addWidget(hint)
     grid=W.QGridLayout()
     grid.setSpacing(10)
     layout.addLayout(grid,1)
@@ -292,4 +296,3 @@ def choose_chart(lib, managed=False):
             listener.stop()
             lock.unlock()
         dlg.deleteLater()
-
